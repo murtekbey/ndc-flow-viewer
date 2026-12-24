@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NDC Flow Viewer</title>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  NDC Flow Viewer — standalone, no server, no AI, no network.
+  Drop NDC 19.2 sample XMLs (or a zip of them) and see, step by step, what the partner sent (RQ)
+  and what the airline returned (RS), and how offers / offer items travel from AirShopping to OrderCreate.
+  Any subset of steps works (e.g. a sample set without OrderCreate).
+  All names (services, baggage, seats) come verbatim from the messages' ServiceDefinition / DataLists.
+-->
+<style>
+/* Theme follows a same-origin parent page's data-theme when embedded, else the OS setting. */
+:root,:root[data-theme="dark"]{
+  --bg:#0f1115;--panel:#161922;--panel2:#1d2028;--border:#2a2e38;
+  --text:#e6e8ee;--text2:#9aa0ac;--mono:'SF Mono',Consolas,Menlo,monospace;
+  --accent:#4f8cff;--ok:#3fbf6f;--fail:#e5484d;--warn:#e6a23c;--idle:#5a5f6b;--xt:#b48cff;--hl:rgba(230,162,60,.35)}
+:root[data-theme="light"]{
+  --bg:#f5f6f8;--panel:#ffffff;--panel2:#eef0f3;--border:#dde1e7;
+  --text:#1a1d24;--text2:#6b7180;--mono:'SF Mono',Consolas,Menlo,monospace;
+  --accent:#2f6fe0;--ok:#1f9d54;--fail:#d5393e;--warn:#c07e15;--idle:#9aa0ac;--xt:#7a3fd1;--hl:#fff3a3}
+:root{--okbg:color-mix(in srgb,var(--ok) 15%,transparent);--failbg:color-mix(in srgb,var(--fail) 14%,transparent);
+  --warnbg:color-mix(in srgb,var(--warn) 16%,transparent);--accbg:color-mix(in srgb,var(--accent) 14%,transparent);
+  --rq:var(--accent);--rs:var(--ok)}
+/* legacy names used by the markup/JS */
+:root{--ink:var(--text);--mute:var(--text2);--line:var(--border);--card:var(--panel);--acc:var(--accent);--bad:var(--fail);--badbg:var(--failbg)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;line-height:1.5}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border);padding:14px 20px;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.2px}
+.embedded header{padding:0 0 12px;border-bottom:none}
+.embedded header h1,.embedded header .intro{display:none}
+.sp{flex:1}
+.btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);height:30px;padding:0 12px;border-radius:6px;cursor:pointer;font-size:13px;font-family:inherit;display:inline-flex;align-items:center}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:16px;height:16px;flex:0 0 auto;background:var(--panel);border:1px solid var(--border);border-radius:4px;cursor:pointer;position:relative;margin:0;padding:0}
+input[type=checkbox]:hover{border-color:var(--accent)}
+input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+input[type=checkbox]:checked::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.muted{color:var(--text2)}.small{font-size:12px}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1400px;margin:0 auto;padding:20px}
+.embedded .layout{padding:0 0 40px;max-width:none}
+.side{position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:2px}
+.embedded .side{top:56px}
+.side a{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:13px}
+.side a:hover{background:var(--panel2)}
+.side .no{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--panel2);border:1px solid var(--border);flex:none}
+.side .no.ok{background:var(--okbg);color:var(--ok);border-color:transparent}.side .no.bad{background:var(--failbg);color:var(--fail);border-color:transparent}
+.side .tm{font-size:11px;color:var(--text2)}
+.tabs{display:flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;width:max-content;max-width:100%;margin-bottom:14px}
+.tabs button{background:var(--panel2);border:none;border-right:1px solid var(--border);color:var(--text2);height:30px;padding:0 14px;cursor:pointer;font-size:13px;font-family:inherit}
+.tabs button:last-child{border-right:none}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{background:var(--accent);color:#fff}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px 20px;margin-bottom:14px}
+.step-h{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.step-h h2{margin:0;font-size:14px;font-weight:600}
+.sec{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+.step-h+.sec{border-top:none;margin-top:0;padding-top:0}
+.sec-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600;font-size:13px}
+.tag{font-size:10px;font-weight:700;border-radius:4px;padding:2px 6px;color:#fff;letter-spacing:.3px}
+.tag.rq{background:var(--rq)}.tag.rs{background:var(--rs)}
+.kv{display:grid;grid-template-columns:minmax(160px,max-content) minmax(0,1fr);gap:4px 20px;margin:0 0 12px;font-size:12px;align-items:baseline}
+.kv dt{color:var(--text2)}
+.kv dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.kv dd .id{color:var(--text)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;font-weight:600;color:var(--text2);text-align:left;padding:8px;border-bottom:1px solid var(--border);background:var(--panel2);text-transform:uppercase;letter-spacing:.3px}
+td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.c,th.c{text-align:center}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--panel2)}
+tr.sel td{background:var(--accbg)}
+tr.exp td{background:var(--panel2)}
+.id{font:11.5px var(--mono);color:var(--text2);word-break:break-all}
+.code{display:inline-block;font:11px var(--mono);color:var(--text2);background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:0 5px}
+.chip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:0 6px;margin:1px 3px 1px 0;font-size:12px}
+.pill{display:inline-block;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--failbg);color:var(--fail)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.mute{background:var(--panel2);color:var(--text2)}.pill.info{background:var(--accbg);color:var(--accent)}
+.y{color:var(--ok);font-weight:700}.n{color:var(--idle)}
+.err{background:var(--failbg);color:var(--fail);border-left:3px solid var(--fail);border-radius:6px;padding:10px 12px;margin-bottom:8px;white-space:pre-wrap}
+.err b{display:block}
+.note{background:var(--panel2);color:var(--text2);border-left:3px solid var(--accent);border-radius:6px;padding:10px 12px;margin-bottom:8px}
+.filter{width:260px;max-width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:6px;font-size:13px;font-family:inherit;margin-bottom:8px}
+.filter:focus{outline:none;border-color:var(--accent)}
+#drop{border:2px dashed var(--border);border-radius:8px;background:var(--panel);color:var(--text2);padding:70px 20px;text-align:center;cursor:pointer;max-width:900px;margin:40px auto}
+#drop:hover{border-color:var(--accent)}
+#drop.over{border-color:var(--accent);background:var(--accbg)}
+#drop .big{font-size:15px;font-weight:600;margin-bottom:6px;color:var(--text)}
+.sub-t{font-size:11px;font-weight:600;color:var(--text2);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.3px}
+.cov{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cov .st{border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;background:var(--panel2)}
+.cov .st.miss{background:transparent;color:var(--text2);border-style:dashed}
+.cov .st.bad{border-color:var(--fail);background:var(--failbg)}
+.cov .ar{color:var(--idle)}
+pre.xml{background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;overflow:auto;max-height:75vh;font:12px var(--mono)}
+.xt{color:var(--xt)}
+mark{background:var(--hl);color:inherit}
+.checks li{margin:4px 0}
+#toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--ok);color:var(--text);padding:10px 14px;border-radius:6px;font-size:13px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:50}
+#toast.on{opacity:1;transform:none}
+.flist{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.flist li{display:flex;align-items:baseline;gap:10px;padding:8px 12px;border-top:1px solid var(--border);font-size:13px}
+.flist li:first-child{border-top:none}
+.flist li.bad{background:var(--failbg)}
+.flist li .pill{flex:0 0 auto;min-width:52px;text-align:center}
+.flist .ft{flex:1;min-width:0;overflow-wrap:anywhere}
+.flist .fgo{flex:0 0 auto;white-space:nowrap;font-size:12px}
+@media(max-width:720px){.flist li{flex-wrap:wrap}.flist .fgo{margin-left:auto}}
+.file-link{color:var(--text2)}
+.file-link:hover{color:var(--accent)}
+.svc-list{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:0;min-width:420px;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.svc{display:contents}
+.svc>span{padding:6px 10px;border-top:1px solid var(--border);align-self:stretch;display:flex;align-items:center}
+.svc:first-child>span{border-top:none}
+.svc .k{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--text2);white-space:nowrap}
+.svc .nm{gap:6px;flex-wrap:wrap}
+.svc .ids{font:11px var(--mono);color:var(--text2);white-space:nowrap;justify-content:flex-end}
+.svc.flight>span{background:var(--panel2)}
+.svc.allowance .k{color:var(--accent)}
+.svc.dup>span{background:var(--warnbg)}
+.svc .attrs{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 6px}
+.svc .attr{font:11px var(--mono);color:var(--text2);background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:0 6px}
+.svc .attr b{color:var(--text);font-weight:600}
+.svc-note{font-size:12px;color:var(--text2);margin-top:6px}
+.flt{white-space:nowrap}
+.flt+.flt{margin-top:6px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.more-toggle{display:flex;align-items:center;gap:8px;width:100%;margin-top:10px;padding:10px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.more-toggle:hover{border-color:var(--accent)}
+.more-toggle .chevron{color:var(--text2);font-size:11px;transition:transform .15s;display:inline-block}
+.more-toggle[aria-expanded="true"] .chevron{transform:rotate(90deg)}
+.more-toggle .muted{font-weight:400}
+.more-toggle+table{margin-top:8px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:5px}
+::-webkit-scrollbar-track{background:transparent}
+/* Responsive: tables scroll sideways inside their own box instead of stretching the page. */
+.tscroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.tscroll>table{min-width:100%}
+td.id{white-space:nowrap;word-break:normal}
+main{min-width:0}
+@media(max-width:1100px){.layout{grid-template-columns:180px minmax(0,1fr);gap:14px}}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}.side{display:none}}
+@media(max-width:720px){
+  .layout{padding:12px}.embedded .layout{padding:0 0 30px}
+  .card{padding:12px 14px}
+  header{padding:10px 12px}
+  .tabs{width:100%}.tabs button{flex:1 1 auto;padding:0 8px;font-size:12px}
+  .kv{grid-template-columns:minmax(0,1fr);gap:0}
+  .kv dt{margin-top:6px}.kv dt:first-child{margin-top:0}
+  .svc-list{grid-template-columns:auto minmax(0,1fr);min-width:260px}
+  .svc .cd,.svc .ids{border-top:none;padding-top:0;justify-content:flex-start}
+  .svc .ids{grid-column:2}
+  .cov .ar{display:none}
+  .more-toggle{flex-wrap:wrap}
+  #drop{padding:40px 14px;margin:16px auto}
+}
+/* PDF export: a separate report (#report), printed instead of the interactive view. Embedded, it is mounted into the
+   parent page (shadow root) and printed there; on its own page, Cmd/Ctrl+P or the button prints it (beforeprint). */
+#report{display:none;font-size:10.5px;line-height:1.4}
+.svc .attr{overflow-wrap:anywhere;min-width:0}
+#report a{color:inherit;text-decoration:none}
+#report .file-link .muted{display:none}
+#report .r-title{display:flex;align-items:baseline;gap:12px;border-bottom:2px solid var(--text);padding-bottom:6px;margin-bottom:6px}
+#report .r-title h1{font-size:18px;margin:0}
+#report .r-meta{color:var(--text2);font-size:10px;margin-bottom:14px}
+#report h2{font-size:13px;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:baseline}
+#report .r-step{margin-top:22px}
+#report .r-step>h2{font-size:14px;border-bottom:2px solid var(--border)}
+#report .r-part{margin:8px 0 12px}
+#report .sec-h{font-weight:600;margin:6px 0;display:flex;gap:6px;align-items:center}
+#report table{width:100%;border-collapse:collapse;margin:4px 0 8px}
+#report th,#report td{padding:4px 6px;font-size:10px;vertical-align:top}
+#report td.fn{font-size:9px;color:var(--text2);word-break:break-all}
+#report .kv{font-size:10px;margin-bottom:8px}
+#report .svc-list{min-width:0}
+#report .id,#report .code,#report .attr,#report .muted,#report .small,#report .flt div,#report .chip,#report .svc .k,#report .svc .ids{font-size:9px}
+#report .kv dd,#report .svc .nm,#report .flt b{font-size:10px}
+#report .r-ref{color:var(--text2);font-size:9px;margin-left:4px}
+#report .flist{margin:0;padding:0}
+/* Page frame: some browsers ignore @page margins, so the margins are part of the content. The frame table's
+   header and footer rows repeat on every printed page and keep 12mm free at the top and bottom of each one. */
+#report .pg{width:100%;border-collapse:collapse;margin:0}
+#report .pg>thead>tr>td,#report .pg>tfoot>tr>td,#report .pg>tbody>tr>td{padding:0;border:0;background:none;font-size:inherit}
+#report .pg>tbody>tr{break-inside:auto}
+#report .pg-sp{height:12mm}
+#report .pg-in{padding:0 12mm}
+#report .r-foot{margin-top:16px;color:var(--text2);font-size:9px;border-top:1px solid var(--border);padding-top:4px}
+@media print{
+  @page{size:A4 landscape;margin:0}
+  :root,:root[data-theme]{--bg:#fff;--panel:#fff;--panel2:#f3f4f6;--border:#d5d9e0;--text:#111418;--text2:#5b6170;
+    --accent:#2f6fe0;--ok:#1f9d54;--fail:#d5393e;--warn:#a8680a;--idle:#9aa0ac;--xt:#7a3fd1;--hl:#fff3a3}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html,body{background:#fff}
+  header,#app,#toast{display:none!important}
+  #report{display:block}
+  #report .keep,#report .kv,#report tr,#report .svc,#report .flist li,#report .err{break-inside:avoid}
+  #report .sub-t,#report .sec-h,#report h2{break-after:avoid}
+  #report thead{display:table-header-group}
+}
+</style>
+<script>
+/* Theme: follow the parent page when embedded in it (same origin), else the OS setting. */
+(function(){
+  const root=document.documentElement, mq=matchMedia('(prefers-color-scheme: light)');
+  let host=null; try{ if(window.parent!==window) host=window.parent.document.documentElement; }catch(e){}
+  if(host){
+    root.classList.add('embedded');
+    const sync=()=>root.setAttribute('data-theme',host.getAttribute('data-theme')||'dark');
+    sync(); new MutationObserver(sync).observe(host,{attributes:true,attributeFilter:['data-theme']});
+  }else{
+    const sync=()=>root.setAttribute('data-theme',mq.matches?'light':'dark');
+    sync(); mq.addEventListener('change',sync);
+  }
+})();
+</script>
+</head>
+<body>
+<header>
+  <h1>NDC Flow Viewer</h1>
+  <span class="muted small intro">What the partner sent (RQ) and what the airline returned (RS), step by step</span>
+  <span class="sp"></span>
+  <label class="chk"><input type="checkbox" id="mask" checked> Hide personal data</label>
+  <button class="btn primary" id="add">Load files</button>
+  <button class="btn" id="copy" hidden title="Copy a plain-text summary of the loaded flow, e.g. for an issue comment">Copy summary</button>
+  <button class="btn" id="pdf" hidden title="Prints a report of the loaded flow; choose 'Save as PDF' in the print dialog">Export PDF</button>
+  <button class="btn" id="clear" hidden>Clear</button>
+  <input type="file" id="fi" multiple accept=".xml,.zip,text/xml" hidden>
+</header>
+<div id="app"></div>
+<div id="report"></div>
+<script>
+/* ========== helpers ========== */
+const ch=(e,n)=>e?[...e.children].filter(c=>c.localName===n):[];
+const c1=(e,n)=>ch(e,n)[0]||null;
+const d=(e,n)=>e?[...e.getElementsByTagNameNS('*',n)]:[];
+const d1=(e,n)=>d(e,n)[0]||null;
+const t=e=>e?e.textContent.trim():'';
+const cp=(e,p)=>{for(const x of p.split('/')){e=c1(e,x);if(!e)return null}return e};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const amt=e=>e?{v:parseFloat(t(e)),cur:e.getAttribute('CurCode')||''}:null;
+const money=a=>a&&!isNaN(a.v)?a.v.toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+a.cur:'–';
+const SENS=new Set(['GivenName','Surname','MiddleName','IdentityDocID','EmailAddressText','PhoneNumber','Birthdate','StreetText','CityName','PostalCode','CardNumber','SeriesCode','CardHolderName']);
+const pv=v=>S.mask?'•••':esc(v);   // personal value
+const yes=b=>b?'<span class="y">✓</span>':'<span class="n">—</span>';
+const FLOW=['AirShopping','ServiceList','SeatAvailability','OfferPrice','OrderCreate'];
+
+/* ========== state ========== */
+const S={msgs:[],steps:[],has:new Set(),mask:true,tab:'steps',open:new Set(),filter:{},q:'',xmlFile:null,offers:{},items:{}};
+const hasOC=()=>S.has.has('OrderCreateRQ');
+
+/* ========== parsing ========== */
+function seqOf(name){const m=name.split('/').pop().match(/^(\d+)/);return m?parseInt(m[1]):9999}
+function ingest(name,text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length){S.msgs.push({name,bad:true,seq:seqOf(name)});return}
+  S.msgs.push(parseMsg(name,doc.documentElement));
+}
+function parseMsg(name,root){
+  const mm=root.localName.match(/^IATA_(\w+?)(RQ|RS)$/)||[null,root.localName,'RS'];
+  const pa=cp(root,'PayloadAttributes');
+  const m={name,type:mm[1],dir:mm[2],el:root,seq:seqOf(name),ts:t(d1(pa,'Timestamp')),trx:t(d1(pa,'TrxID')),
+    lang:t(d1(pa,'PrimaryLangID')),sender:t(d1(cp(root,'Party'),'SystemID'))||t(d1(cp(root,'Party'),'AgencyID')),
+    shop:t(d1(root,'ShoppingResponseRefID'))||t(d1(root,'ShoppingResponseID')),
+    errors:ch(root,'Error').map(e=>({code:t(c1(e,'Code')),text:t(c1(e,'DescText'))})),
+    warnings:d(root,'Warning').map(e=>t(c1(e,'DescText'))||t(e)),offers:[],refs:[],payment:[],bookingRefs:[],tickets:[]};
+  if(m.dir==='RS')parseRS(m);else parseRQ(m);
+  return m;
+}
+function buildCtx(dl){
+  const ctx={svd:{},bag:{},seg:{},jny:{},pax:{},dolSeg:{},contacts:[]};
+  if(!dl)return ctx;
+  for(const b of d(dl,'BaggageAllowance')){
+    const pa=c1(b,'PieceAllowance');const w=d1(b,'MaximumWeightMeasure');const parts=[t(c1(b,'TypeCode'))];
+    if(pa&&t(c1(pa,'TotalQty')))parts.push(t(c1(pa,'TotalQty'))+' PC');if(w)parts.push(t(w)+' '+(w.getAttribute('UnitCode')||''));
+    ctx.bag[t(c1(b,'BaggageAllowanceID'))]=parts.join(' ');
+  }
+  for(const s of d(dl,'ServiceDefinition'))ctx.svd[t(c1(s,'ServiceDefinitionID'))]={id:t(c1(s,'ServiceDefinitionID')),code:t(c1(s,'ServiceCode')),rfisc:t(c1(s,'RFISC')),name:t(c1(s,'Name')),
+    desc:ch(s,'Desc').map(x=>t(c1(x,'DescText'))).filter(Boolean),bagRef:t(d1(s,'BaggageAllowanceRefID'))};
+  for(const s of d(dl,'PaxSegment')){
+    const id=t(c1(s,'PaxSegmentID'));if(!id)continue;
+    const car=t(cp(s,'MarketingCarrierInfo/CarrierDesigCode')),no=t(cp(s,'MarketingCarrierInfo/MarketingCarrierFlightNumberText'));
+    const dep=t(cp(s,'Dep/IATA_LocationCode')),arr=t(cp(s,'Arrival/IATA_LocationCode')),dt=t(cp(s,'Dep/AircraftScheduledDateTime')),at=t(cp(s,'Arrival/AircraftScheduledDateTime'));
+    ctx.seg[id]={id,fk:`${car}${no} ${dep}-${arr} ${dt.slice(0,10)}`,label:`${car}${no} ${dep}→${arr}`,when:dt?dt.replace('T',' ').slice(0,16)+(at?'–'+at.slice(11,16):''):''};
+    for(const l of d(s,'DatedOperatingLegID'))ctx.dolSeg[t(l)]=id;
+  }
+  for(const j of d(dl,'PaxJourney'))ctx.jny[t(c1(j,'PaxJourneyID'))]=ch(j,'PaxSegmentRefID').map(t);
+  for(const p of d(dl,'Pax')){const ind=c1(p,'Individual');
+    ctx.pax[t(c1(p,'PaxID'))]={id:t(c1(p,'PaxID')),ptc:t(c1(p,'PTC')),name:ind?`${t(c1(ind,'TitleName'))} ${t(c1(ind,'GivenName'))} ${t(c1(ind,'Surname'))}`.trim():'',
+      birth:t(cp(p,'Individual/Birthdate')),doc:t(cp(p,'IdentityDoc/IdentityDocID'))}}
+  for(const c of d(dl,'ContactInfo'))ctx.contacts.push({purpose:t(c1(c,'ContactPurposeText')),email:t(d1(c,'EmailAddressText')),phone:t(d1(c,'PhoneNumber'))});
+  return ctx;
+}
+function segsOf(el,ctx){
+  let s=d(el,'PaxSegmentRefID').map(t);
+  if(!s.length)s=d(el,'PaxJourneyRefID').flatMap(x=>ctx.jny[t(x)]||[]);
+  if(!s.length)s=d(el,'DatedOperatingLegRefID').map(x=>ctx.dolSeg[t(x)]).filter(Boolean);
+  return [...new Set(s)];
+}
+function svcRec(svEl,ctx,defPax,eligSegs){
+  const svdId=t(d1(svEl,'ServiceDefinitionRefID'));const def=svdId?ctx.svd[svdId]:null;
+  const segs=(eligSegs&&eligSegs.length?eligSegs:segsOf(svEl,ctx)).map(s=>ctx.seg[s]||{id:s,fk:s,label:s,when:''});
+  const r={sid:t(c1(svEl,'ServiceID')),svdId,pax:ch(svEl,'PaxRefID').map(t),segs};
+  if(!r.pax.length)r.pax=defPax&&defPax.length?defPax:[];
+  if(def){r.name=def.name;r.code=def.code;r.rfisc=def.rfisc;r.desc=def.desc;
+    if(def.bagRef){r.kind='allowance';r.bag=ctx.bag[def.bagRef]||'';r.key='ALLOW:'+r.bag}else{r.kind='service';r.key=def.code||def.name}}
+  else{r.kind='flight';r.name='Flight';r.key='FLIGHT'}
+  return r;
+}
+function parseRS(m){
+  const resp=c1(m.el,'Response')||m.el;const ctx=buildCtx(c1(resp,'DataLists'));m.ctx=ctx;
+  const seatsByItem={};
+  for(const row of d(resp,'SeatRow')){const rn=t(c1(row,'RowNumber'));for(const s of ch(row,'Seat')){const r=t(c1(s,'OfferItemRefID'));if(r)(seatsByItem[r]=seatsByItem[r]||[]).push(rn+t(c1(s,'ColumnID')))}}
+  m.seatCount=d(resp,'Seat').length;
+  const reg=(o,kind,itemTag)=>{
+    const off={offerId:t(c1(o,'OfferID'))||t(c1(o,'OrderID')),kind,msg:m,el:o,items:[],
+      total:amt(d1(c1(o,'TotalPrice'),'TotalAmount'))||amt(c1(o,'TotalAmount')),expiry:t(c1(o,'OfferExpirationDateTime'))||t(d1(o,'PaymentTimeLimitDateTime'))};
+    for(const it of ch(o,itemTag)){
+      const elig=c1(it,'Eligibility');const eSegs=elig?segsOf(elig,ctx):[];const ePax=elig?d(elig,'PaxRefID').map(t):[];
+      const fPax=[...new Set(d(it,'FareDetail').flatMap(f=>ch(f,'PaxRefID').map(t)))];
+      const id=t(c1(it,'OfferItemID'))||t(c1(it,'OrderItemID'));
+      const item={itemId:id,offer:off,msg:m,el:it,price:amt(d1(c1(it,'Price'),'TotalAmount'))||amt(d1(c1(it,'UnitPrice'),'TotalAmount')),
+        fareBasis:[...new Set(d(it,'FareBasisCode').map(t))].join(', '),desc:d(c1(it,'Desc'),'DescText').map(t).join(' '),
+        services:ch(it,'Service').map(s=>svcRec(s,ctx,ePax.length?ePax:fPax,eSegs)),seats:seatsByItem[id]||[]};
+      item.pax=[...new Set(fPax.concat(item.services.flatMap(s=>s.pax)))];
+      off.items.push(item);
+    }
+    m.offers.push(off);
+  };
+  for(const o of d(resp,'Offer'))if(o.parentElement.localName==='CarrierOffers')reg(o,'Offer','OfferItem');
+  for(const o of d(resp,'PricedOffer'))reg(o,'PricedOffer','OfferItem');
+  for(const o of d(resp,'ALaCarteOffer'))reg(o,'ALaCarteOffer','ALaCarteOfferItem');
+  for(const o of d(resp,'Order'))if(c1(o,'OrderID'))reg(o,'Order','OrderItem');
+  m.bookingRefs=[...new Set(d(resp,'BookingID').map(t))];
+  m.tickets=[...new Set(d(resp,'TicketNumber').concat(d(resp,'TicketDocNbr')).map(t))];
+}
+function parseRQ(m){
+  const ctx=buildCtx(d1(m.el,'DataLists'));m.ctx=ctx;
+  for(const p of d(cp(m.el,'Request/Paxs'),'Pax'))ctx.pax[t(c1(p,'PaxID'))]={id:t(c1(p,'PaxID')),ptc:t(c1(p,'PTC')),name:''};
+  for(const p of ch(cp(m.el,'Request'),'Pax'))ctx.pax[t(c1(p,'PaxID'))]={id:t(c1(p,'PaxID')),ptc:t(c1(p,'PTC')),name:''};
+  for(const so of d(m.el,'SelectedOffer')){
+    const offerRef=t(c1(so,'OfferRefID')),shop=t(c1(so,'ShoppingResponseRefID'));
+    let ref=m.refs.find(r=>r.offerRef===offerRef&&r.shop===shop);
+    if(!ref){ref={offerRef,shop,items:[],blocks:0};m.refs.push(ref)}
+    ref.blocks++;
+    ref.items.push(...ch(so,'SelectedOfferItem').map(si=>{const seat=c1(si,'SelectedSeat');const alc=c1(si,'SelectedALaCarteOfferItem');
+      return {itemRef:t(c1(si,'OfferItemRefID')),pax:ch(si,'PaxRefID').map(t),seat:seat?(t(d1(seat,'SeatRowNumber'))||t(d1(seat,'RowNumber')))+t(d1(seat,'ColumnID')):'',qty:alc?t(c1(alc,'Qty')):''}}));
+  }
+  for(const o of d(cp(m.el,'Request/CoreRequest'),'Offer'))
+    m.refs.push({offerRef:t(c1(o,'OfferID')),shop:'',core:true,blocks:1,segRefs:ch(o,'PaxSegmentRefID').map(t),items:ch(o,'OfferItem').map(oi=>({itemRef:t(c1(oi,'OfferItemID')),pax:[]}))});
+  m.orderIds=d(m.el,'OrderID').map(t);
+  for(const p of d(m.el,'PaymentProcessingDetails'))m.payment.push({amount:amt(c1(p,'Amount')),type:t(c1(p,'TypeCode')),method:c1(p,'PaymentMethod')?.firstElementChild?.localName||''});
+  m.ods=[...d(m.el,'OriginDestCriteria'),...d(m.el,'SpecificOriginDestCriteria')].map(od=>({
+    id:t(c1(od,'OriginDestID')),from:t(c1(od,'OriginStationCode'))||t(cp(od,'OriginDepCriteria/IATA_LocationCode'))||t(d1(d1(od,'Dep'),'IATA_LocationCode')),
+    to:t(c1(od,'DestStationCode'))||t(cp(od,'DestArrivalCriteria/IATA_LocationCode'))||t(d1(d1(od,'Arrival'),'IATA_LocationCode')),
+    date:(t(d1(od,'AircraftScheduledDateTime'))||t(d1(od,'Date'))).slice(0,10),flight:t(d1(od,'MarketingCarrierFlightNumberText'))}));
+  m.fares=d(cp(m.el,'Request/ShoppingCriteria'),'FareBasisCode').map(t);
+  m.cur=t(d1(m.el,'RequestedCurCode'));m.cabin=t(d1(cp(m.el,'Request/ShoppingCriteria'),'CabinTypeCode'));
+}
+function relink(){
+  S.msgs.sort((a,b)=>a.seq-b.seq||(a.dir==='RQ'?-1:1)-(b.dir==='RQ'?-1:1)||String(a.ts).localeCompare(b.ts)||a.name.localeCompare(b.name));
+  S.offers={};S.items={};S.has=new Set(S.msgs.filter(m=>!m.bad).map(m=>m.type+m.dir));
+  for(const m of S.msgs){if(m.bad)continue;for(const o of m.offers){S.offers[o.offerId]=o;for(const it of o.items)S.items[it.itemId]=it}}
+  for(const m of S.msgs)if(!m.bad&&m.dir==='RQ')for(const r of m.refs){r.offer=S.offers[r.offerRef]||null;for(const it of r.items)it.item=S.items[it.itemRef]||null}
+  // group RQ + RS into steps (same leading file number, or RS right after its RQ)
+  S.steps=[];
+  for(const m of S.msgs){const last=S.steps[S.steps.length-1];
+    if(!m.bad&&m.dir==='RS'&&last&&last.rq&&!last.rs&&(last.seq===m.seq||m.seq===9999))last.rs=m;
+    else S.steps.push({seq:m.seq,rq:!m.bad&&m.dir==='RQ'?m:null,rs:!m.bad&&m.dir==='RS'?m:null,bad:m.bad?m:null});}
+  S.steps.forEach((s,i)=>{s.no=i+1;s.type=(s.rq||s.rs)?.type||'?';if(s.rq)s.rq.step=s;if(s.rs)s.rs.step=s});
+}
+const usedBy=o=>S.msgs.filter(m=>!m.bad&&m.dir==='RQ'&&m.refs.some(r=>r.offer===o));
+const sentInOrder=itemId=>S.msgs.some(m=>!m.bad&&m.type==='OrderCreate'&&m.dir==='RQ'&&m.refs.some(r=>r.items.some(i=>i.itemRef===itemId)));
+// Later requests (OfferPrice RQ, OrderCreate RQ, …) that name this OfferItemID.
+const itemUsedBy=itemId=>S.msgs.filter(m=>!m.bad&&m.dir==='RQ'&&m.refs.some(r=>r.items.some(i=>i.itemRef===itemId)));
+const sentTh=()=>hasOC()?'<th class="c">Sent in OrderCreate</th>':'';
+const sentTd=id=>hasOC()?`<td class="c">${yes(sentInOrder(id))}</td>`:'';
+
+/* ========== small renderers ========== */
+const svcName=s=>s.kind==='flight'?'<b>Flight</b>':`${esc(s.name)}${s.code?` <span class="code">${esc(s.code)}</span>`:''}${s.bag?` <span class="muted small">${esc(s.bag)}</span>`:''}`;
+const svcChips=svcs=>svcs.filter(s=>s.kind!=='flight').map(s=>`<span class="chip" title="${esc([s.name,...(s.desc||[]),s.rfisc?'RFISC '+s.rfisc:'',s.svdId].filter(Boolean).join('\n'))}">${esc(s.code||s.name)}${s.bag?' '+esc(s.bag):''}</span>`).join('');
+const flightsOf=items=>{const m=new Map();for(const it of items)for(const s of it.services)for(const g of s.segs)m.set(g.fk,g);return [...m.values()]};
+const flightCell=segs=>segs.map(g=>`<div class="flt"><b>${esc(g.label)}</b><div class="muted small">${esc(g.when)}</div></div>`).join('')||'–';
+// Info block: one label / value per line. rows: [[label, valueHtml], …]; rows with an empty value are skipped.
+const KV=(rows,style='')=>`<dl class="kv"${style?` style="${style}"`:''}>${rows.filter(r=>r&&r[1]).map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+// File name → opens that message in the XML tab; the XML tab then offers a way back to where you were.
+const fileLink=m=>`<a href="#" class="file-link" data-xml="${esc(m.name)}" title="Open this file in the XML tab">${esc(m.name)} <span class="muted">↗</span></a>`;
+const stepLink=m=>m&&m.step?`<a href="#step-${m.step.no}">step ${m.step.no} · ${esc(m.type)} ${m.dir}</a>`:'';
+const refResolved=ri=>ri.item&&S.rptShown?.has(ri.item.itemId)?`${ri.item.services.some(s=>s.kind==='flight')?'<b>Flight</b> ':''}${svcChips(ri.item.services)}<span class="r-ref">details in step ${S.rptShown.get(ri.item.itemId)}</span>`:ri.item?svcLines(ri.item.services)+(ri.item.desc?`<div class="svc-note">${esc(ri.item.desc)}</div>`:''):'<span class="pill bad">Not found in the loaded responses</span>';
+function fareTable(itemEl){
+  const rows=[];
+  for(const fd of ch(itemEl,'FareDetail'))for(const fc of ch(fd,'FareComponent')){const pr=c1(fc,'Price');if(!pr)continue;
+    rows.push(`<tr><td>${esc(ch(fd,'PaxRefID').map(t).join(', '))}</td><td>${esc(t(c1(fc,'FareBasisCode')))}</td><td class="r">${money(amt(c1(pr,'BaseAmount')))}</td>
+    <td>${d(pr,'Tax').map(x=>`<span class="chip" title="${esc(t(c1(x,'DescText')))}">${esc(t(c1(x,'FiledTaxCode'))||t(c1(x,'TaxCode')))} ${money(amt(c1(x,'Amount')))}</span>`).join('')}
+    ${d(pr,'Fee').map(x=>`<span class="chip">${esc(t(c1(x,'DesigText'))||'Fee')} ${money(amt(c1(x,'Amount')))}</span>`).join('')}</td><td class="r">${money(amt(c1(pr,'TotalAmount')))}</td></tr>`)}
+  return rows.length?`<div class="sub-t">Price breakdown</div><table><tr><th>Pax</th><th>FareBasis</th><th class="r">Base</th><th>Taxes / fees</th><th class="r">Total</th></tr>${rows.join('')}</table>`:'';
+}
+// Services of one offer item. A service with the same ServiceDefinition, pax and segments as an earlier one in the
+// same item is a repeat in the response itself (e.g. OfferPrice RS listing CarryOn SVD5 as both SV2 and SV4).
+// For each service: the ServiceID of an earlier service in the same item with the same SVD, pax and segments, else ''.
+function dupOf(svcs){
+  const seen=new Map();
+  return svcs.map(s=>{if(!s.svdId)return '';const k=[s.svdId,[...s.pax].sort().join(','),s.segs.map(g=>g.fk).sort().join(',')].join('|');
+    if(seen.has(k))return seen.get(k);seen.set(k,s.sid||s.svdId);return ''});
+}
+function svcLines(svcs){
+  const dups=dupOf(svcs);
+  const rows=svcs.map((s,i)=>{
+    const d0=dups[i];
+    const dup=d0?`<span class="pill warn" title="Same ServiceDefinition, pax and segment as ${esc(d0)} in this offer item">duplicate of ${esc(d0)} in our response</span>`:'';
+    const kind=s.kind==='flight'?'Flight':s.kind==='allowance'?'Allowance':'Service';
+    const name=s.kind==='flight'?'<b>Flight</b>':esc(s.name);
+    const extra=s.bag?`<span class="muted">${esc(s.bag)}</span>`:'';
+    // Structured SVD descriptions such as CO2_PER_PAX_ECONOMY:51, shown as-is (free-text descriptions stay in the tooltip).
+    const attrs=(s.desc||[]).map(t=>String(t).trim().match(/^([A-Z][A-Z0-9_]+):(\S+)$/)).filter(Boolean)
+      .map(([,k,v])=>`<span class="attr">${esc(k)} <b>${esc(v)}</b></span>`).join('');
+    const tip=(s.desc||[]).filter(t=>!/^[A-Z][A-Z0-9_]+:\S+$/.test(String(t).trim())).join('\n');
+    return `<div class="svc ${s.kind}${dup?' dup':''}"><span class="k">${kind}</span><span class="nm"${tip?` title="${esc(tip)}"`:''}>${name}${extra?' '+extra:''}${dup?' '+dup:''}${attrs?`<span class="attrs">${attrs}</span>`:''}</span>
+      <span class="cd">${s.code?`<span class="code">${esc(s.code)}</span>`:''}</span><span class="ids">${esc([s.sid,s.svdId].filter(Boolean).join(' · '))}</span></div>`});
+  return `<div class="svc-list">${rows.join('')}</div>`;
+}
+function itemsDetail(items,withSent){
+  return `<table><tr><th>OfferItemID</th><th>Pax</th><th>Services (SVD Name / ServiceCode)</th><th class="r">Price</th>${withSent?sentTh():''}</tr>
+  ${items.map(it=>`<tr><td class="id">${esc(it.itemId)}</td><td>${esc(it.pax.join(', '))}</td>
+    <td>${svcLines(it.services)}${it.desc?`<div class="svc-note">${esc(it.desc)}</div>`:''}</td>
+    <td class="r">${money(it.price)}</td>${withSent?sentTd(it.itemId):''}</tr>`).join('')}</table>`+items.map(it=>fareTable(it.el)).join('');
+}
+const filterBox=(key,ph)=>`<input class="filter" data-filter="${key}" placeholder="${ph}" value="${esc(S.filter[key]||'')}">`;
+const match=(key,txt)=>{const f=(S.filter[key]||'').toLowerCase();return !f||txt.toLowerCase().includes(f)};
+
+/* ========== request views ========== */
+function vRQ(m){
+  let h=KV([['Sender',m.sender&&esc(m.sender)],['Language',m.lang&&esc(m.lang)],['ShoppingResponseRefID',m.shop&&`<span class="id">${esc(m.shop)}</span>`],['File',fileLink(m)]]);
+  if(m.type==='AirShopping'){
+    h+=`<table><tr><th>OD</th><th>From</th><th>To</th><th>Date</th><th>Flight</th></tr>${m.ods.map(o=>`<tr><td>${esc(o.id)}</td><td>${esc(o.from)}</td><td>${esc(o.to)}</td><td>${esc(o.date)}</td><td>${esc(o.flight)}</td></tr>`).join('')}</table>
+    ${KV([['Pax',esc(Object.values(m.ctx.pax).map(p=>p.id+' '+p.ptc).join(', ')||'–')],['Currency',m.cur&&esc(m.cur)],['Cabin',m.cabin&&esc(m.cabin)],['FareBasis filter',m.fares.length&&esc(m.fares.join(', '))]],'margin-top:10px')}`;
+  }
+  for(const r of m.refs){
+    const o=r.offer;
+    h+=`<div class="sub-t">${r.core?'Requested offer':'SelectedOffer'}${r.blocks>1?` (${r.blocks} separate &lt;SelectedOffer&gt; blocks)`:''}</div>
+    ${KV([['OfferID',`<span class="id">${esc(r.offerRef)}</span>`],
+      ['Returned in',o?stepLink(o.msg):'<span class="pill bad">This offer is not in the loaded responses</span>'],
+      ['ShoppingResponseRefID',r.shop&&o?(o.msg.shop===r.shop?'<span class="pill ok">matches</span>':'<span class="pill bad">does not match</span>'):''],
+      ['PaxSegmentRefID',r.segRefs?.length&&esc(r.segRefs.join(', '))]])}`;
+    if(r.items.length)h+=`<table><tr><th>OfferItemRefID</th><th>Pax</th><th>What this item is (from the response that returned it)</th><th>Flight</th><th class="r">Price</th></tr>
+      ${r.items.map(ri=>`<tr><td class="id">${esc(ri.itemRef)}</td><td>${esc(ri.pax.join(', '))}${ri.seat?' · seat '+esc(ri.seat):''}${ri.qty?' · qty '+esc(ri.qty):''}</td>
+      <td>${refResolved(ri)}</td><td>${ri.item?flightCell(flightsOf([ri.item])):''}</td><td class="r">${ri.item?money(ri.item.price):'–'}</td></tr>`).join('')}</table>`;
+  }
+  const pax=Object.values(m.ctx.pax).filter(p=>p.name||p.birth);
+  if(pax.length&&m.type!=='AirShopping')h+=`<div class="sub-t">Passengers</div><table><tr><th>PaxID</th><th>PTC</th><th>Name</th><th>Birth date</th><th>Document</th></tr>
+    ${pax.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.ptc)}</td><td>${pv(p.name)}</td><td>${p.birth?pv(p.birth):''}</td><td>${p.doc?pv(p.doc):''}</td></tr>`).join('')}</table>`;
+  if(m.ctx.contacts.length&&m.type!=='AirShopping')h+=`<div class="sub-t">Contact</div>${m.ctx.contacts.map(c=>KV([['Purpose',esc(c.purpose)],['Email',c.email?pv(c.email):'–'],['Phone',c.phone?pv(c.phone):'–']])).join('')}`;
+  for(const p of m.payment)h+=`<div class="sub-t">Payment</div>${KV([['TypeCode',esc(p.type)],['Method',esc(p.method)],['Amount',money(p.amount)]])}`;
+  if(m.orderIds?.length)h+=KV([['OrderID',`<span class="id">${esc(m.orderIds.join(', '))}</span>`]]);
+  return h;
+}
+
+/* ========== response views ========== */
+function vRS(m){
+  let h=KV([['Time',m.ts&&esc(m.ts.replace('T',' ').slice(0,19))+' UTC'],['TrxID',m.trx&&`<span class="id">${esc(m.trx)}</span>`],['ShoppingResponseID',m.shop&&`<span class="id">${esc(m.shop)}</span>`],['File',fileLink(m)]]);
+  for(const e of m.errors)h+=`<div class="err"><b>Error ${esc(e.code)}</b>${esc(e.text)}</div>`;
+  for(const w of m.warnings)h+=`<div class="err" style="background:var(--warnbg);color:var(--warn);border-left-color:var(--warn)">${esc(w)}</div>`;
+  for(const o of m.offers){
+    if(o.kind==='Offer')continue;
+    const used=usedBy(o);
+    h+=KV([[esc(o.kind),`<span class="id">${esc(o.offerId)}</span>`],['Total',o.total&&money(o.total)],['Expires',o.expiry&&esc(o.expiry)],['Items',String(o.items.length)],
+      ['Used later',o.kind!=='Order'&&(used.map(stepLink).join(', ')||'<span class="pill mute">not referenced by any later request</span>')]],'margin-top:10px');
+  }
+  if(m.type==='AirShopping')h+=vOffers(m);
+  else if(m.type==='ServiceList')h+=vAlaCarte(m);
+  else if(m.type==='SeatAvailability')h+=vSeats(m);
+  else for(const o of m.offers)h+=itemsDetail(o.items,o.kind==='PricedOffer');
+  if(m.type==='OfferPrice')h+=vCompareAS(m);
+  if(m.bookingRefs.length)h+=KV([['BookingRef',esc(m.bookingRefs.join(', '))],['Tickets',m.tickets.length&&esc(m.tickets.join(', '))]]);
+  return h;
+}
+// Show the rows a later request refers to first; the rest sit behind a toggle (open while a filter is typed).
+// list: [{x,i}] already filtered; sel(x): referred to later?; row(x,i): <tr>s; noun: ['offer','offers'].
+function selectedFirst({key,all,list,sel,head,row,noun,selNote}){
+  const filtering=!!(S.filter[key]||'').trim();
+  const pl=n=>n===1?noun[0]:noun[1];
+  const table=rows=>head+rows.map(({x,i})=>row(x,i)).join('')+'</table>';
+  // Nothing referred to later: keep the whole list behind the same toggle, closed by default.
+  if(!all.some(sel)){
+    const mk='more:'+key, open=S.open.has(mk)||filtering, n=filtering?list.length:all.length;
+    let h=`<div class="muted small" style="margin-bottom:6px">No later request in these samples refers to any of these ${noun[1]}.</div>`;
+    h+=`<button class="more-toggle" data-open="${esc(mk)}" aria-expanded="${open}"><span class="chevron">▸</span> ${open?'Hide':'Show'} ${n===all.length&&!filtering?'all ':''}${n} ${pl(n)} <span class="muted">not used later</span></button>`;
+    if(open)h+=list.length?table(list):`<div class="note">Nothing matches the filter.</div>`;
+    return h;
+  }
+  const a=list.filter(({x})=>sel(x)), b=list.filter(({x})=>!sel(x)), restTotal=all.filter(x=>!sel(x)).length;
+  let h=`<div class="muted small" style="margin-bottom:6px">${selNote}</div>`;
+  h+=a.length?table(a):`<div class="note">No selected ${noun[0]} matches the filter.</div>`;
+  if(restTotal){
+    const mk='more:'+key, open=S.open.has(mk)||filtering;
+    const n=filtering?b.length:restTotal;
+    h+=`<button class="more-toggle" data-open="${esc(mk)}" aria-expanded="${open}"><span class="chevron">▸</span> ${open?'Hide':'Show'} ${n} other ${pl(n)} <span class="muted">not used later</span></button>`;
+    if(open)h+=b.length?table(b):`<div class="note">No other ${noun[0]} matches the filter.</div>`;
+  }
+  return h;
+}
+const usedCell=list=>list.map(stepLink).join('<br>')||'<span class="n">—</span>';
+function vOffers(m){
+  const key='as'+m.step.no;
+  const offers=m.offers.filter(o=>o.kind==='Offer');
+  const info=o=>{const segs=flightsOf(o.items),svcs=o.items.flatMap(it=>it.services),fb=[...new Set(o.items.map(x=>x.fareBasis))].join(', ');return {segs,svcs,fb}};
+  const list=offers.map((x,i)=>({x,i})).filter(({x})=>{const {segs,svcs,fb}=info(x);return match(key,[segs.map(s=>s.label+' '+s.when).join(' '),fb,svcs.map(s=>s.code+' '+s.name).join(' '),x.offerId].join(' '))});
+  const row=(o,i)=>{const {segs,svcs,fb}=info(o),used=usedBy(o),k='o:'+o.offerId;
+    let r=`<tr class="click ${used.length?'sel':''}" data-open="${esc(k)}"><td>${i+1}</td><td>${flightCell(segs)}</td><td>${esc(fb)}</td><td class="r">${money(o.total)}</td>
+      <td>${svcChips(svcs)}</td><td class="small muted">${esc(o.items.map(x=>x.desc).filter(Boolean).join(' '))}</td><td>${usedCell(used)}</td></tr>`;
+    if(S.open.has(k))r+=`<tr class="exp"><td colspan="7">${KV([['OfferID',`<span class="id">${esc(o.offerId)}</span>`]])}${itemsDetail(o.items,false)}</td></tr>`;
+    return r};
+  return `<div class="sub-t">Returned offers (${offers.length})</div>${filterBox(key,'Filter: flight, fare, service code…')}`+
+    selectedFirst({key,all:offers,list,sel:o=>usedBy(o).length>0,row,noun:['offer','offers'],
+      head:`<table><tr><th>#</th><th>Flight</th><th>FareBasis</th><th class="r">Total</th><th>Included services</th><th>Note</th><th>Used later</th></tr>`,
+      selNote:'Selected by the partner: the offers that a later request refers to.'})+
+    '<div class="muted small" style="margin-top:6px">Click a row to see its offer items, service IDs and price breakdown.</div>';
+}
+function vAlaCarte(m){
+  const key='sl'+m.step.no;const items=m.offers.flatMap(o=>o.items);
+  const list=items.map((x,i)=>({x,i})).filter(({x})=>{const s=x.services[0]||{};return match(key,[s.name,s.code,s.rfisc,x.itemId].join(' '))});
+  const row=it=>{const s=it.services[0]||{},used=itemUsedBy(it.itemId);
+    return `<tr class="${used.length?'sel':''}"><td>${esc(s.name)}${s.desc?.length>1?`<div class="muted small">${esc(s.desc.slice(1,2).join(' ').slice(0,140))}</div>`:''}</td><td><span class="code">${esc(s.code)}</span></td><td>${esc(s.rfisc)}</td>
+    <td>${flightCell(s.segs||[])}</td><td>${esc(it.pax.join(', ')||'all')}</td><td class="r">${money(it.price)}</td><td class="id">${esc(it.itemId)}</td><td>${usedCell(used)}</td>${sentTd(it.itemId)}</tr>`};
+  return `<div class="sub-t">Sellable services (${items.length})</div>${filterBox(key,'Filter: name, code, RFISC…')}`+
+    selectedFirst({key,all:items,list,sel:it=>itemUsedBy(it.itemId).length>0,row,noun:['service','services'],
+      head:`<table><tr><th>Service (SVD Name)</th><th>ServiceCode</th><th>RFISC</th><th>Flight</th><th>Pax</th><th class="r">Price</th><th>OfferItemID</th><th>Used later</th>${sentTh()}</tr>`,
+      selNote:'Selected by the partner: the services whose OfferItemID a later request refers to.'});
+}
+function vSeats(m){
+  const key='sa'+m.step.no;const items=m.offers.flatMap(o=>o.items);
+  const list=items.map((x,i)=>({x,i})).filter(({x})=>match(key,[x.services[0]?.name||'',...(x.services[0]?.desc||[]),x.seats.join(' '),x.itemId].join(' ')));
+  const row=it=>{const used=itemUsedBy(it.itemId);
+    return `<tr class="${used.length?'sel':''}"><td>${esc(it.services[0]?.name||'')}<div class="muted small">${esc((it.services[0]?.desc||[]).join(' '))}</div></td><td class="r">${money(it.price)}</td><td>${it.seats.length}</td>
+  <td class="small">${esc(it.seats.slice(0,24).join(' '))}${it.seats.length>24?' …':''}</td><td class="id">${esc(it.itemId)}</td><td>${usedCell(used)}</td>${sentTd(it.itemId)}</tr>`};
+  return `<div class="sub-t">Seat price groups (${m.seatCount} seats in the map)</div>${filterBox(key,'Filter: name, seat number…')}`+
+    selectedFirst({key,all:items,list,sel:it=>itemUsedBy(it.itemId).length>0,row,noun:['seat group','seat groups'],
+      head:`<table><tr><th>Service (SVD Name)</th><th class="r">Price</th><th>Seats</th><th>Seat numbers</th><th>OfferItemID</th><th>Used later</th>${sentTh()}</tr>`,
+      selNote:'Selected by the partner: the seat groups whose OfferItemID a later request refers to.'});
+}
+
+// OfferPrice RS vs the AirShopping offer the OfferPrice RQ selected. Matched on flight + service, because IDs are
+// regenerated in every response. A price is shown only when the service is alone in its item (else it is part of the item).
+function vCompareAS(op){
+  const rq=op.step?.rq;const asOffers=[...new Set((rq?.refs||[]).map(r=>r.offer).filter(o=>o&&o.msg.type==='AirShopping'))];
+  if(!asOffers.length)return '';
+  const keyOf=sv=>(sv.segs.map(g=>g.fk).join(',')||'-')+'|'+sv.key;
+  const rows=new Map();
+  const add=(col,it,sv)=>{const k=keyOf(sv);if(!rows.has(k))rows.set(k,{sv,AS:[],OP:[]});rows.get(k)[col].push({it,sv})};
+  for(const o of asOffers)for(const it of o.items)for(const sv of it.services)add('AS',it,sv);
+  for(const o of op.offers)for(const it of o.items)for(const sv of it.services)add('OP',it,sv);
+  const priceOf=x=>!x?'':(x.it.services.length>1&&x.sv.kind!=='flight'?'<span class="muted small">in item</span>':money(x.it.price));
+  const num=x=>x&&(x.it.services.length===1||x.sv.kind==='flight')?x.it.price?.v:null;
+  const rank={flight:0,service:1,allowance:2};
+  const list=[...rows.values()].sort((a,b)=>rank[a.sv.kind]-rank[b.sv.kind]||String(a.sv.name).localeCompare(String(b.sv.name)));
+  let added=0,removed=0,changed=0;
+  const body=list.map(r=>{const a=r.AS[0],o=r.OP[0];let ch='';
+    if(!a){ch='<span class="pill info">added in OfferPrice</span>';added++}
+    else if(!o){ch='<span class="pill warn">not in OfferPrice</span>';removed++}
+    else{const va=num(a),vo=num(o);if(va!=null&&vo!=null&&Math.abs(va-vo)>=0.005){ch='<span class="pill warn">price changed</span>';changed++}
+      if(r.OP.length>r.AS.length)ch+=` <span class="pill warn">×${r.OP.length} in OfferPrice</span>`}
+    const segs=(o||a).sv.segs;
+    return `<tr><td>${flightCell(segs)}</td><td>${svcName(r.sv)}</td><td class="c">${yes(r.AS.length)}</td><td class="r">${priceOf(a)}</td><td class="c">${yes(r.OP.length)}</td><td class="r">${priceOf(o)}</td><td>${ch}</td></tr>`}).join('');
+  const ta=asOffers.reduce((s,o)=>s+(o.total?.v||0),0),to=op.offers.reduce((s,o)=>s+(o.total?.v||0),0),cur=(op.offers[0]?.total||asOffers[0]?.total)?.cur||'';
+  const diff=to-ta;
+  const summary=[added&&`${added} added`,removed&&`${removed} not in OfferPrice`,changed&&`${changed} price changed`].filter(Boolean).join(' · ')||'same services';
+  return `<div class="sub-t" style="margin-top:16px">Compared with the selected AirShopping offer</div>
+    ${KV([['AirShopping offer',asOffers.map(o=>`<span class="id">${esc(o.offerId)}</span> (${stepLink(o.msg)})`).join('<br>')],
+      ['Total',`${money({v:ta,cur})} → ${money({v:to,cur})} ${Math.abs(diff)<0.005?'<span class="pill ok">same</span>':`<span class="pill warn">${diff>0?'+':''}${money({v:diff,cur})}</span>`}`],
+      ['Services',esc(summary)]])}
+    <table><tr><th>Flight</th><th>Service</th><th class="c">AirShopping</th><th class="r">Price</th><th class="c">OfferPrice</th><th class="r">Price</th><th>Change</th></tr>${body}</table>`;
+}
+/* ========== checks (facts read from the loaded messages only) ========== */
+const lastMsg=(ty,dir)=>[...S.msgs].reverse().find(m=>!m.bad&&m.type===ty&&m.dir===dir);
+// [{level:'bad'|'warn'|'ok'|'info', text(html), step}]
+function refChecks(){
+  const C=[];const op=lastMsg('OfferPrice','RS'),oc=lastMsg('OrderCreate','RQ');
+  for(const m of S.msgs)if(!m.bad&&m.dir==='RQ')for(const r of m.refs){
+    const where=`${esc(m.type)} RQ (step ${m.step.no})`,step=m.step.no;
+    if(!r.offer)C.push({level:'bad',step,text:`${where}: OfferID ${esc(r.offerRef)} is not in the loaded responses.`});
+    else if(r.shop&&r.offer.msg.shop!==r.shop)C.push({level:'bad',step,text:`${where}: ShoppingResponseRefID does not match the response that returned the offer.`});
+    for(const ri of r.items)if(r.offer&&!ri.item)C.push({level:'bad',step,text:`${where}: OfferItemRefID ${esc(ri.itemRef)} is not in the loaded responses.`})}
+  const tot=op?.offers[0]?.total,pay=oc?.payment[0]?.amount;
+  if(tot&&pay)C.push(Math.abs(tot.v-pay.v)<0.005?{level:'ok',step:oc.step.no,text:`Payment amount (${money(pay)}) equals the OfferPrice total.`}:{level:'warn',step:oc.step.no,text:`Payment amount ${money(pay)} vs OfferPrice total ${money(tot)}.`});
+  if(op&&oc){const opItems=op.offers.flatMap(o=>o.items),n=opItems.filter(i=>sentInOrder(i.itemId)).length;
+    C.push({level:n<opItems.length?'warn':'info',step:oc.step.no,text:`${n} of ${opItems.length} OfferPrice RS items were sent in OrderCreate.`})}
+  if(!oc)C.push({level:'info',step:null,text:'No OrderCreate in these samples, so nothing can be checked against the order.'});
+  return C;
+}
+function findings(){
+  const F=[];
+  for(const st of S.steps){
+    if(st.bad){F.push({level:'bad',step:null,text:`${esc(st.bad.name)} could not be parsed as XML.`});continue}
+    const m=st.rs;if(!m)continue;
+    for(const e of m.errors)F.push({level:'bad',step:st.no,text:`${esc(m.type)} RS returned <b>Error ${esc(e.code)}</b>: ${esc(e.text)}`});
+    for(const w of m.warnings)F.push({level:'warn',step:st.no,text:`${esc(m.type)} RS warning: ${esc(w)}`});
+    for(const o of m.offers)for(const it of o.items){const d=dupOf(it.services);
+      it.services.forEach((sv,i)=>{if(d[i])F.push({level:'warn',step:st.no,text:`${esc(m.type)} RS lists <b>${esc(sv.name)}</b> twice in OfferItem <span class="id">${esc(it.itemId)}</span>: ${esc(sv.sid)} repeats ${esc(d[i])} (same ServiceDefinition ${esc(sv.svdId)}, pax and segment).`})})}
+  }
+  // services the partner gets in OfferPrice that were not in the AirShopping offer they selected
+  const op=lastMsg('OfferPrice','RS');
+  const picked=new Set();for(const m of S.msgs)if(!m.bad&&m.dir==='RQ')for(const r of m.refs)if(r.offer&&r.offer.msg.type==='AirShopping')picked.add(r.offer);
+  if(op&&picked.size){
+    const keyOf=sv=>(sv.segs.map(g=>g.fk).join(',')||'-')+'|'+sv.key;
+    const before=new Set([...picked].flatMap(o=>o.items.flatMap(it=>it.services.map(keyOf))));
+    const added=[];for(const o of op.offers)for(const it of o.items)for(const sv of it.services)if(sv.kind==='service'&&!before.has(keyOf(sv))&&!added.some(x=>keyOf(x)===keyOf(sv)))added.push(sv);
+    if(added.length)F.push({level:'info',step:op.step.no,text:`OfferPrice RS adds ${added.length} service${added.length>1?'s':''} that ${added.length>1?'were':'was'} not in the selected AirShopping offer: ${added.map(sv=>`<b>${esc(sv.name)}</b>${sv.code&&sv.code!==sv.name?` <span class="code">${esc(sv.code)}</span>`:''}`).join(', ')}.`});
+  }
+  for(const c of refChecks())if(c.level!=='ok')F.push(c);
+  // the same offer sent in several <SelectedOffer> blocks
+  for(const m of S.msgs)if(!m.bad&&m.dir==='RQ')for(const r of m.refs)if(r.blocks>1)
+    F.push({level:'info',step:m.step.no,text:`${esc(m.type)} RQ sends OfferID <span class="id">${esc(r.offerRef)}</span> in ${r.blocks} separate &lt;SelectedOffer&gt; blocks (${r.items.length} items).`});
+  const missing=FLOW.filter(ty=>!S.has.has(ty+'RQ')&&!S.has.has(ty+'RS'));
+  if(missing.length)F.push({level:'info',step:null,text:`Not in these samples: ${missing.map(esc).join(', ')}.`});
+  return F;
+}
+function vFindings(){
+  const F=findings(),order={bad:0,warn:1,info:2};F.sort((a,b)=>order[a.level]-order[b.level]);
+  const n=l=>F.filter(f=>f.level===l).length;
+  const lbl={bad:'ERROR',warn:'CHECK',info:'INFO'};
+  const counts=[['bad','error'],['warn','to check'],['info','info']].filter(([l])=>n(l)).map(([l,w])=>`<span class="pill ${l==='bad'?'bad':l==='warn'?'warn':'mute'}">${n(l)} ${w}${n(l)>1&&l==='bad'?'s':''}</span>`).join(' ');
+  return `<div class="card findings"><div class="step-h"><h2>Findings</h2>${counts||'<span class="pill ok">No issues found</span>'}</div>
+    ${F.length?`<ul class="flist">${F.map(f=>`<li class="${f.level}"><span class="pill ${f.level==='info'?'mute':f.level}">${lbl[f.level]}</span><span class="ft">${f.text}</span>${f.step?`<a href="#step-${f.step}" class="fgo">step ${f.step} →</a>`:''}</li>`).join('')}</ul>`:''}
+    <div class="muted small" style="margin-top:8px">Only what can be read from the loaded files; nothing is inferred.</div></div>`;
+}
+
+/* ========== tabs ========== */
+function vCoverage(){
+  const extra=S.steps.filter(s=>!s.bad&&!FLOW.includes(s.type)).map(s=>s.type);
+  const types=[...FLOW,...new Set(extra)];
+  const lastType=[...S.steps].reverse().find(s=>!s.bad)?.type;
+  const cells=types.map(ty=>{const rq=S.has.has(ty+'RQ');const rs=S.has.has(ty+'RS')||(ty==='OrderCreate'&&S.steps.some(s=>s.type==='OrderCreate'&&s.rs));
+    const bad=S.steps.some(s=>s.type===ty&&s.rs&&s.rs.errors.length);
+    if(!rq&&!rs)return `<span class="st miss">${esc(ty)}<div>not in samples</div></span>`;
+    return `<span class="st ${bad?'bad':''}"><b>${esc(ty)}</b><div>${rq?'RQ ✓':'RQ —'} · ${rs?'RS ✓':'RS —'}${bad?' · error':''}</div></span>`});
+  return `<div class="card"><div class="sub-t" style="margin-top:0">Steps in this sample set</div><div class="cov">${cells.join('<span class="ar">→</span>')}</div>
+    ${!hasOC()&&lastType?`<div class="note" style="margin:10px 0 0">No OrderCreate in these samples — the flow ends at <b>${esc(lastType)}</b>. "Sent in OrderCreate" columns are hidden.</div>`:''}</div>`;
+}
+function vSteps(){
+  return vCoverage()+vFindings()+S.steps.map(s=>{
+    if(s.bad)return `<div class="card"><div class="err">${esc(s.bad.name)}: could not be parsed as XML</div></div>`;
+    const bad=s.rs&&s.rs.errors.length;
+    return `<div class="card" id="step-${s.no}"><div class="step-h"><h2>${s.no}. ${esc(s.type)}</h2>
+      ${bad?'<span class="pill bad">Error returned</span>':s.rs?'<span class="pill ok">Response OK</span>':'<span class="pill mute">No response file</span>'}
+      ${!s.rq?'<span class="pill mute">No request file</span>':''}</div>
+      ${s.rq?`<div class="sec"><div class="sec-h"><span class="tag rq">RQ</span> Sent by the partner</div>${vRQ(s.rq)}</div>`:''}
+      ${s.rs?`<div class="sec"><div class="sec-h"><span class="tag rs">RS</span> Returned by us</div>${vRS(s.rs)}</div>`:''}</div>`}).join('');
+}
+// Offer → Order trace: one row per service, keyed by flight + ServiceCode (IDs are renumbered in every response)
+function vTrace(){
+  const last=(ty,dir)=>[...S.msgs].reverse().find(m=>!m.bad&&m.type===ty&&m.dir===dir);
+  const op=last('OfferPrice','RS'),oc=last('OrderCreate','RQ'),sl=last('ServiceList','RS');
+  const ov=oc?S.steps.find(s=>s.rq===oc)?.rs:null;
+  const picked=new Set();for(const m of S.msgs)if(!m.bad&&m.dir==='RQ')for(const r of m.refs)if(r.offer&&r.offer.msg.type==='AirShopping')picked.add(r.offer);
+  const cols=[['AS','AirShopping RS (selected offer)',picked.size>0],['SL','ServiceList RS',!!sl],['OP','OfferPrice RS',!!op],['OC','OrderCreate RQ',!!oc],['OV','OrderCreate response',!!ov]].filter(c=>c[2]);
+  if(!picked.size&&!op&&!oc)return `<div class="card"><div class="note">Nothing to trace yet: no later request selects an offer. Load at least an AirShopping RS plus a request that references one of its offers (ServiceList, OfferPrice or OrderCreate).</div></div>`;
+  const rows=new Map();
+  const add=(col,it,s)=>{for(const g of (s.segs.length?s.segs:[{fk:'',label:'',when:''}])){const k=g.fk+'|'+s.key;
+    if(!rows.has(k))rows.set(k,{k,g,s,AS:[],SL:[],OP:[],OC:[],OV:[]});rows.get(k)[col].push({it,s})}};
+  for(const o of picked)for(const it of o.items)for(const s of it.services)add('AS',it,s);
+  if(op)for(const o of op.offers)for(const it of o.items)for(const s of it.services)add('OP',it,s);
+  if(oc)for(const r of oc.refs)for(const ri of r.items)if(ri.item)for(const s of ri.item.services)add('OC',ri.item,s);
+  if(ov&&!ov.errors.length)for(const o of ov.offers)for(const it of o.items)for(const s of it.services)add('OV',it,s);
+  if(sl)for(const o of sl.offers)for(const it of o.items)for(const s of it.services)for(const g of s.segs){const r=rows.get(g.fk+'|'+s.key);if(r)r.SL.push({it,s})}
+  const rank={flight:0,service:1,allowance:2};
+  const list=[...rows.values()].sort((a,b)=>a.g.fk.localeCompare(b.g.fk)||rank[a.s.kind]-rank[b.s.kind]);
+  const price=r=>{const x=r.OC[0]||r.OP[0]||r.AS[0];return x?(x.it.services.length>1&&r.s.kind!=='flight'?'<span class="muted small">included in item</span>':money(x.it.price)):''};
+  const cell=(r,c)=>c==='OV'&&ov.errors.length?'<span class="pill bad">error</span>':yes(r[c].length)+(c==='OC'&&r.OC.length>1?' ×'+r.OC.length:'');
+  let h=`<div class="card"><h2 style="margin:0 0 4px;font-size:16px">Offer → Order trace</h2>
+  <div class="muted small" style="margin-bottom:10px">One row per service. Rows are matched on <b>flight + ServiceCode</b>, because OfferID, ServiceID and ServiceDefinitionID are regenerated in every response. The AirShopping column only shows the offer selected by a later request. Click a row to see the IDs at each step.</div>
+  <table><tr><th>Flight</th><th>Service</th>${cols.map(c=>`<th class="c">${c[1]}</th>`).join('')}<th class="r">Price</th></tr>`;
+  if(!list.length)h+=`<tr><td colspan="${cols.length+3}"><div class="note" style="margin:8px 0">The requested offers could not be resolved: the response that returned them is not in the samples. Load it (usually the OfferPrice RS, or the AirShopping RS) to see what each item contains.</div></td></tr>`;
+  for(const r of list){const k='t:'+r.k;
+    const newAtOP=op&&r.OP.length&&!r.AS.length&&picked.size&&r.s.kind==='service';
+    h+=`<tr class="click" data-open="${esc(k)}"><td><b>${esc(r.g.label)}</b><div class="muted small">${esc(r.g.when)}</div></td><td>${svcName(r.s)}${newAtOP?' <span class="pill warn">first appears in OfferPrice</span>':''}</td>
+      ${cols.map(c=>`<td class="c">${cell(r,c[0])}</td>`).join('')}<td class="r">${price(r)}</td></tr>`;
+    if(S.open.has(k)){const line=(lbl,arr)=>`<tr><td class="muted">${lbl}</td><td>${arr.length?arr.map(x=>`<div class="id">OfferID ${esc(x.it.offer.offerId)} · OfferItemID ${esc(x.it.itemId)}${x.s.sid?' · ServiceID '+esc(x.s.sid):''}${x.s.svdId?' · '+esc(x.s.svdId):''} · pax ${esc(x.s.pax.join(',')||'all')} · ${money(x.it.price)}</div>`).join(''):'<span class="n">—</span>'}</td></tr>`;
+      h+=`<tr class="exp"><td colspan="${cols.length+3}"><table>${cols.map(c=>line(c[1],r[c[0]])).join('')}</table>${r.s.rfisc?`<div class="muted small">RFISC ${esc(r.s.rfisc)}</div>`:''}</td></tr>`}
+  }
+  h+='</table></div>';
+  const C=refChecks().map(c=>[c.level,c.text]);
+  if(C.length)h+=`<div class="card"><h2 style="margin:0 0 6px;font-size:16px">Reference checks</h2><ul class="checks">${C.map(([c,x])=>`<li><span class="pill ${c}">${{ok:'OK',bad:'ERROR',warn:'DIFF',info:'INFO'}[c]}</span> ${x}</li>`).join('')}</ul></div>`;
+  return h;
+}
+function vSearch(){
+  let h=`<div class="card"><input class="filter" id="q" style="width:420px" placeholder="OfferID, OfferItemID, TrxID, ServiceCode…" value="${esc(S.q)}">`;
+  const q=S.q.trim().toLowerCase();
+  if(q.length>=2){const res=[];
+    for(const m of S.msgs){if(m.bad)continue;for(const e of m.el.getElementsByTagName('*')){if(e.children.length)continue;
+      if(e.textContent.toLowerCase().includes(q)){const p=[];let x=e;while(x&&x!==m.el){p.unshift(x.localName);x=x.parentElement}res.push({m,p,v:S.mask&&SENS.has(e.localName)?'•••':e.textContent.trim()})}if(res.length>600)break}}
+    const re=new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig');
+    h+=`<div class="muted small">${res.length} matches</div><table><tr><th>Step</th><th>Message</th><th>Path</th><th>Value</th></tr>${res.map(r=>`<tr><td>${r.m.step?.no||''}</td><td>${esc(r.m.type)} ${r.m.dir}</td><td class="id">${esc(r.p.slice(-5).join(' › '))}</td><td class="id" style="color:var(--ink)">${esc(r.v).replace(re,x=>`<mark>${x}</mark>`)}</td></tr>`).join('')}</table>`}
+  return h+'</div>';
+}
+function vXml(){
+  const ok=S.msgs.filter(m=>!m.bad);if(!ok.find(m=>m.name===S.xmlFile))S.xmlFile=ok[0]?.name;const m=ok.find(x=>x.name===S.xmlFile);
+  const TABN={steps:'Step by step',trace:'Offer → Order trace',search:'Search IDs'};
+  const back=S.back?`<button class="btn" data-back="1" style="margin-bottom:12px">← Back to ${esc(TABN[S.back.tab]||'previous view')}${S.back.step?` · step ${S.back.step}`:''}</button>`:'';
+  return `<div class="card">${back}<div><select id="xf" class="filter" style="width:auto">${ok.map(x=>`<option ${x.name===S.xmlFile?'selected':''} value="${esc(x.name)}">${x.step?.no}. ${esc(x.type)} ${x.dir} — ${esc(x.name)}</option>`).join('')}</select></div><pre class="xml">${m?xmlHtml(m.el,0):''}</pre></div>`;
+}
+function xmlHtml(e,l){const pad='  '.repeat(l);const at=[...e.attributes].filter(a=>!a.name.startsWith('xmlns')).map(a=>` ${a.name}="${a.value}"`).join('');
+  if(!e.children.length){let v=e.textContent.trim();if(S.mask&&SENS.has(e.localName)&&v)v='•••';return `${pad}<span class="xt">&lt;${e.localName}${esc(at)}&gt;</span>${esc(v)}<span class="xt">&lt;/${e.localName}&gt;</span>\n`}
+  return `${pad}<span class="xt">&lt;${e.localName}${esc(at)}&gt;</span>\n${[...e.children].map(c=>xmlHtml(c,l+1)).join('')}${pad}<span class="xt">&lt;/${e.localName}&gt;</span>\n`}
+
+/* ========== plain-text summary (Copy summary button) ========== */
+const plain=h=>{const d=document.createElement('div');d.innerHTML=h;return d.textContent.replace(/\s+/g,' ').trim()};
+const fa=a=>a&&!isNaN(a.v)?money(a):'–';
+function summaryText(){
+  const L=[];const ok=S.msgs.filter(m=>!m.bad);
+  L.push(`NDC flow summary (${S.msgs.length} files)`,'');
+  L.push('Steps:');
+  for(const st of S.steps){
+    if(st.bad){L.push(`${st.no}. ${st.bad.name}: could not be parsed`);continue}
+    const m=st.rs||st.rq;
+    L.push(`${st.no}. ${st.type}${st.rs&&st.rs.errors.length?' (error)':''}`);
+    if(st.rq)L.push(`   RQ ${st.rq.name}`);
+    if(st.rs)L.push(`   RS ${st.rs.name}${st.rs.trx?` · TrxID ${st.rs.trx}`:''}${st.rs.ts?` · ${st.rs.ts.replace('T',' ').slice(0,19)} UTC`:''}`);
+  }
+  const picked=[...new Set(ok.filter(m=>m.dir==='RQ').flatMap(m=>m.refs).map(r=>r.offer).filter(o=>o&&o.msg.type==='AirShopping'))];
+  for(const o of picked){const segs=flightsOf(o.items);
+    L.push('',`Selected AirShopping offer: ${o.offerId}`,`   ${segs.map(g=>g.label+' '+g.when).join(', ')} · FareBasis ${[...new Set(o.items.map(x=>x.fareBasis))].join(', ')} · Total ${fa(o.total)}`);
+    L.push(`   Services: ${o.items.flatMap(it=>it.services).filter(s=>s.kind!=='flight').map(s=>s.code||s.name).join(', ')||'–'}`)}
+  const op=lastMsg('OfferPrice','RS'),oc=lastMsg('OrderCreate','RQ');
+  if(op)for(const o of op.offers){
+    L.push('',`OfferPrice ${o.kind}: ${o.offerId} · Total ${fa(o.total)}`);
+    for(const it of o.items){const svcs=it.services.filter(s=>s.kind!=='flight');
+      const what=it.services.some(s=>s.kind==='flight')?'Flight'+(svcs.length?' + '+svcs.map(s=>s.code||s.name).join(', '):''):svcs.map(s=>`${s.name}${s.code&&s.code!==s.name?' ('+s.code+')':''}`).join(', ');
+      L.push(`   - ${it.itemId} · ${what} · ${fa(it.price)}${oc?` · sent in OrderCreate: ${sentInOrder(it.itemId)?'yes':'no'}`:''}`)}}
+  if(oc){L.push('','OrderCreate RQ:');
+    for(const r of oc.refs)L.push(`   OfferID ${r.offerRef} · ${r.items.length} items${r.blocks>1?` in ${r.blocks} <SelectedOffer> blocks`:''}`);
+    for(const p of oc.payment)L.push(`   Payment ${p.type} ${p.method} ${fa(p.amount)}`)}
+  const errs=ok.filter(m=>m.dir==='RS').flatMap(m=>m.errors.map(e=>`   ${m.type} RS (step ${m.step.no}): Error ${e.code}: ${e.text.replace(/\s+/g,' ')}`));
+  if(errs.length)L.push('','Errors:',...errs);
+  const F=findings().filter(f=>!(f.level==='bad'&&/returned/.test(f.text)));
+  if(F.length)L.push('','Findings:',...F.map(f=>`   [${{bad:'ERROR',warn:'CHECK',info:'INFO'}[f.level]}] ${plain(f.text)}${f.step?` (step ${f.step})`:''}`));
+  return L.join('\n');
+}
+async function copySummary(){
+  const txt=summaryText();let done=false;
+  try{await navigator.clipboard.writeText(txt);done=true}catch(e){}
+  if(!done){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+    try{done=document.execCommand('copy')}catch(e){}ta.remove()}
+  toast(done?'Summary copied to the clipboard':'Could not copy: your browser blocked clipboard access');
+}
+function toast(msg){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}
+  t.textContent=msg;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200)}
+
+/* ========== PDF report (print only) ========== */
+const stepStatus=st=>!st.rs?'<span class="pill mute">no response file</span>':st.rs.errors.length?`<span class="pill bad">Error ${esc(st.rs.errors.map(e=>e.code).join(', '))}</span>`:'<span class="pill ok">OK</span>';
+function rptRS(m){
+  const shown=items=>{for(const it of items)if(!S.rptShown.has(it.itemId))S.rptShown.set(it.itemId,m.step.no);return items};
+  let h=KV([['Time',m.ts&&esc(m.ts.replace('T',' ').slice(0,19))+' UTC'],['TrxID',m.trx&&`<span class="id">${esc(m.trx)}</span>`],['ShoppingResponseID',m.shop&&`<span class="id">${esc(m.shop)}</span>`],['File',esc(m.name)]]);
+  for(const e of m.errors)h+=`<div class="err"><b>Error ${esc(e.code)}</b> ${esc(e.text)}</div>`;
+  for(const w of m.warnings)h+=`<div class="err" style="background:var(--warnbg);color:var(--warn);border-left-color:var(--warn)">${esc(w)}</div>`;
+  const used=o=>usedBy(o).map(stepLink).join(', ')||'<span class="pill mute">not referenced by any later request</span>';
+  if(m.type==='AirShopping'){
+    const picked=m.offers.filter(o=>usedBy(o).length);
+    h+=KV([['Offers returned',String(m.offers.length)],['Selected by the partner',picked.length?String(picked.length):'none of them (no later request refers to these offers)']]);
+    for(const o of picked)h+=`<div class="keep"><div class="sub-t">Selected offer</div>${KV([['OfferID',`<span class="id">${esc(o.offerId)}</span>`],['Flight',flightCell(flightsOf(o.items))],
+      ['FareBasis',esc([...new Set(o.items.map(x=>x.fareBasis).filter(Boolean))].join(', '))],['Total',o.total&&money(o.total)],['Expires',o.expiry&&esc(o.expiry)],['Used later',used(o)]])}</div>${itemsDetail(shown(o.items),false)}`;
+  }else if(m.type==='ServiceList'||m.type==='SeatAvailability'){
+    const noun=m.type==='SeatAvailability'?'seats':'services';
+    for(const o of m.offers){const u=o.items.filter(it=>itemUsedBy(it.itemId).length);
+      h+=KV([[esc(o.kind),`<span class="id">${esc(o.offerId)}</span>`],['Items returned',String(o.items.length)],['Used later',used(o)]]);
+      h+=u.length?`<div class="sub-t">Items a later request refers to (${u.length} of ${o.items.length})</div>${itemsDetail(shown(u),hasOC())}`:`<div class="muted">No later request in these samples refers to any of these ${noun}.</div>`}
+  }else{
+    for(const o of m.offers){h+=KV([[esc(o.kind),`<span class="id">${esc(o.offerId)}</span>`],['Total',o.total&&money(o.total)],['Expires',o.expiry&&esc(o.expiry)],['Items',String(o.items.length)],
+      ['Used later',o.kind!=='Order'&&used(o)]]);h+=itemsDetail(shown(o.items),o.kind==='PricedOffer')}
+    if(m.type==='OfferPrice')h+=vCompareAS(m);
+  }
+  if(m.bookingRefs.length)h+=KV([['BookingRef',esc(m.bookingRefs.join(', '))],['Tickets',m.tickets.length&&esc(m.tickets.join(', '))]]);
+  return h;
+}
+function reportHtml(){
+  const ok=S.msgs.filter(m=>!m.bad);
+  const sender=ok.find(m=>m.dir==='RQ'&&m.sender)?.sender;
+  const picked=[...new Set(ok.filter(m=>m.dir==='RQ').flatMap(m=>m.refs).map(r=>r.offer).filter(o=>o&&o.msg.type==='AirShopping'))];
+  const flights=flightsOf(picked.flatMap(o=>o.items)).map(g=>`${g.label} ${g.when}`).join(', ');
+  const when=new Date().toISOString().replace('T',' ').slice(0,16)+' UTC';
+  const F=findings(),order={bad:0,warn:1,info:2};F.sort((a,b)=>order[a.level]-order[b.level]);
+  const lbl={bad:'ERROR',warn:'CHECK',info:'INFO'};
+  const steps=`<table><tr><th>#</th><th>Step</th><th>Result</th><th>RS time (UTC)</th><th>TrxID</th><th>Files (RQ / RS)</th></tr>${S.steps.map(st=>st.bad
+    ?`<tr><td>${st.no}</td><td colspan="5"><span class="pill bad">could not be parsed</span> ${esc(st.bad.name)}</td></tr>`
+    :`<tr><td>${st.no}</td><td><b>${esc(st.type)}</b></td><td>${stepStatus(st)}</td><td>${st.rs?.ts?esc(st.rs.ts.replace('T',' ').slice(0,19)):'–'}</td><td class="id">${esc(st.rs?.trx||'–')}</td><td class="fn">${esc(st.rq?.name||'–')}<br>${esc(st.rs?.name||'–')}</td></tr>`).join('')}</table>`;
+  const fl=F.length?`<ul class="flist">${F.map(f=>`<li class="${f.level}"><span class="pill ${f.level==='info'?'mute':f.level}">${lbl[f.level]}</span><span class="ft">${f.text}</span>${f.step?`<span class="fgo">step ${f.step}</span>`:''}</li>`).join('')}</ul>`:'<span class="pill ok">No issues found</span>';
+  S.rptShown=new Map();
+  const body=S.steps.filter(st=>!st.bad).map(st=>`<section class="r-step"><h2>${st.no}. ${esc(st.type)} ${stepStatus(st)}</h2>
+    ${st.rq?`<div class="r-part"><div class="sec-h"><span class="tag rq">RQ</span> Sent by the partner</div>${vRQ(st.rq)}</div>`:''}
+    ${st.rs?`<div class="r-part"><div class="sec-h"><span class="tag rs">RS</span> Returned by us</div>${rptRS(st.rs)}</div>`:''}</section>`).join('');
+  const html=`<div class="r-title"><h1>NDC flow report</h1>${sender?`<span>${esc(sender)}</span>`:''}${flights?`<span class="muted">${esc(flights)}</span>`:''}</div>
+    <div class="r-meta">${S.steps.map(s=>esc(s.type)).join(' → ')} · ${S.msgs.length} files · exported ${when} · ${S.mask?'personal data hidden':'<b style="color:var(--fail)">personal data shown</b>'}</div>
+    <section class="keep"><h2>Steps</h2>${steps}</section>
+    <section><h2>Findings</h2>${fl}</section>
+    ${body}
+    <div class="r-foot">NDC Flow Viewer · built only from the loaded files; nothing is inferred.</div>`;
+  S.rptShown=null;
+  return html;
+}
+// header rows repeat on every page when a table runs over a page break
+const framed=html=>`<table class="pg"><thead><tr><td><div class="pg-sp"></div></td></tr></thead><tfoot><tr><td><div class="pg-sp"></div></td></tr></tfoot><tbody><tr><td><div class="pg-in">${html}</div></td></tr></tbody></table>`;
+const theadify=R=>R.querySelectorAll('table').forEach(tb=>{const tr=tb.rows[0];if(tr&&tr.querySelector('th')&&!tb.tHead)tb.createTHead().appendChild(tr)});
+function buildReport(){const R=document.getElementById('report');R.innerHTML=S.msgs.length?framed(reportHtml()):'';theadify(R)}
+const reportTitle=()=>{const first=S.steps.find(s=>s.rs?.trx);return `NDC flow ${(first?.rs?.ts||new Date().toISOString()).slice(0,10)}${first?' '+first.rs.trx.slice(0,8):''}`};
+// Cmd/Ctrl+P on the viewer itself prints the same report.
+let titleBeforePrint=null;
+window.addEventListener('beforeprint',()=>{buildReport();if(S.msgs.length&&titleBeforePrint===null){titleBeforePrint=document.title;document.title=reportTitle()}});
+window.addEventListener('afterprint',()=>{if(titleBeforePrint!==null){document.title=titleBeforePrint;titleBeforePrint=null}document.getElementById('report').innerHTML=''});
+// Export PDF. Embedded in a same-origin parent page, the report is mounted into the parent page itself, inside a
+// shadow root so the two stylesheets cannot clash, and the parent page is printed: some embedded browsers print
+// only the top page, never an iframe. On its own page the viewer prints itself (beforeprint).
+function hostDoc(){try{if(window.parent!==window)return window.parent.document}catch(e){}return null}
+function mountHostReport(){
+  const hd=hostDoc();if(!hd)return null;
+  unmountHostReport();
+  const css=document.querySelector('style').textContent
+    .replace(/:root\[data-theme="(\w+)"\]/g,':host([data-theme="$1"])').replace(/:root\[data-theme\]/g,':host([data-theme])').replace(/:root/g,':host');
+  const box=hd.createElement('div');box.id='ndc-print-host';box.setAttribute('data-theme','light');
+  const sh=box.attachShadow({mode:'open'});
+  sh.innerHTML=`<style>${css}\n:host{display:block;background:#fff;color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif}</style><div id="report">${framed(reportHtml())}</div>`;
+  theadify(sh.getElementById('report'));
+  const st=hd.createElement('style');st.id='ndc-print-hide';
+  st.textContent=`#ndc-print-host{display:none}
+@media print{@page{size:A4 landscape;margin:0}html,body{background:#fff!important;margin:0!important;padding:0!important}
+body>*:not(#ndc-print-host){display:none!important}#ndc-print-host{display:block!important}}`;
+  hd.head.appendChild(st);hd.body.appendChild(box);
+  return hd;
+}
+function unmountHostReport(){const hd=hostDoc();if(!hd)return;hd.getElementById('ndc-print-host')?.remove();hd.getElementById('ndc-print-hide')?.remove()}
+function exportPdf(){
+  if(!S.msgs.length)return;
+  const hd=mountHostReport();
+  if(hd){const hw=hd.defaultView,old=hd.title;hd.title=reportTitle();
+    const done=()=>{hd.title=old;unmountHostReport();hw.removeEventListener('afterprint',done)};
+    hw.addEventListener('afterprint',done);
+    try{hw.print()}catch(e){done();toast('Could not open the print dialog')}
+    return}
+  try{window.print()}catch(e){toast('Could not open the print dialog here; open the viewer on its own page and try again')}
+}
+
+/* ========== main render ========== */
+function render(){
+  const app=document.getElementById('app');document.getElementById('clear').hidden=!S.msgs.length;document.getElementById('copy').hidden=!S.msgs.length;document.getElementById('pdf').hidden=!S.msgs.length;
+  if(!S.msgs.length){app.innerHTML=`<div id="drop"><div class="big">Drop NDC sample files or a zip here</div>
+    <div class="muted">AirShopping, ServiceList, SeatAvailability, OfferPrice, OrderCreate… RQ and RS files — any subset works.<br>The number at the start of each file name sets the order (1_…, 2_…).<br>Files never leave your computer; they are only read by this page.</div></div>`;
+    const dr=document.getElementById('drop');dr.onclick=()=>fi.click();dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')};dr.ondragleave=()=>dr.classList.remove('over');return}
+  const side=S.steps.map(s=>{const bad=s.bad||(s.rs&&s.rs.errors.length);return `<a href="#step-${s.no}"><span class="no ${bad?'bad':s.rs?'ok':''}">${s.no}</span><span>${esc(s.type)}<div class="tm">${esc((s.rs?.ts||'').slice(11,19))}${bad?' · error':''}${!s.rs&&!s.bad?' · no RS':''}</div></span></a>`}).join('');
+  const tabs=[['steps','Step by step'],['trace','Offer → Order trace'],['search','Search IDs'],['xml','XML']];
+  const y=window.scrollY;
+  const view=({steps:vSteps,trace:vTrace,search:vSearch,xml:vXml})[S.tab]();
+  app.innerHTML=`<div class="layout"><nav class="side">${side}</nav><main>
+    <div class="tabs">${tabs.map(([k,l])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}">${l}</button>`).join('')}</div>
+    ${view}</main></div>`;
+  // Every table scrolls sideways in its own box on narrow screens.
+  app.querySelectorAll('table').forEach(t=>{if(!t.parentElement.classList.contains('tscroll')){const w=document.createElement('div');w.className='tscroll';t.replaceWith(w);w.appendChild(t)}});
+  window.scrollTo(0,y);
+}
+
+/* ========== loading (xml + zip, no libraries) ========== */
+async function unzip(buf){
+  const dv=new DataView(buf);let eo=-1;for(let i=buf.byteLength-22;i>=0;i--)if(dv.getUint32(i,true)===0x06054b50){eo=i;break}
+  if(eo<0)throw new Error('could not read zip');
+  const n=dv.getUint16(eo+10,true);let p=dv.getUint32(eo+16,true);const out=[];
+  for(let k=0;k<n;k++){
+    const meth=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),fl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(new Uint8Array(buf,p+46,fl));p+=46+fl+xl+cl;
+    if(name.endsWith('/')||name.includes('__MACOSX'))continue;
+    const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true);const data=new Uint8Array(buf,ds,cs);
+    let bytes;if(meth===0)bytes=data;else if(meth===8)bytes=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());else continue;
+    out.push({name,text:new TextDecoder().decode(bytes)});
+  }
+  return out;
+}
+async function loadFiles(list){
+  for(const f of list){if(/\.zip$/i.test(f.name)){for(const x of await unzip(await f.arrayBuffer()))if(/\.xml$/i.test(x.name))ingest(x.name,x.text)}else ingest(f.name,await f.text())}
+  relink();render();
+}
+window.ndcLoad=pairs=>{for(const [n,x] of pairs)ingest(n,x);relink();render()};
+
+/* ========== events ========== */
+const fi=document.getElementById('fi');
+fi.onchange=()=>{loadFiles([...fi.files]);fi.value=''};
+document.getElementById('add').onclick=()=>fi.click();
+document.getElementById('copy').onclick=copySummary;
+document.getElementById('pdf').onclick=exportPdf;
+document.getElementById('clear').onclick=()=>{S.back=null;S.msgs=[];S.steps=[];S.has=new Set();S.open.clear();S.filter={};render()};
+document.getElementById('mask').onchange=e=>{S.mask=e.target.checked;render()};
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)loadFiles([...e.dataTransfer.files])});
+document.addEventListener('click',e=>{
+  const fl=e.target.closest('[data-xml]');if(fl){e.preventDefault();
+    S.back={tab:S.tab,y:window.scrollY,step:fl.closest('[id^="step-"]')?.id.slice(5)||''};
+    S.xmlFile=fl.dataset.xml;S.tab='xml';render();window.scrollTo(0,0);return}
+  const bk=e.target.closest('[data-back]');if(bk&&S.back){const b=S.back;S.back=null;S.tab=b.tab;render();window.scrollTo(0,b.y);return}
+  const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;S.back=null;render();window.scrollTo(0,0);return}
+  const go=e.target.closest('a[href^="#step-"]');if(go){e.preventDefault();if(S.tab!=='steps'){S.tab='steps';render()}document.getElementById(go.getAttribute('href').slice(1))?.scrollIntoView({behavior:'smooth'});return}
+  const op=e.target.closest('[data-open]');if(op){const k=op.dataset.open;S.open.has(k)?S.open.delete(k):S.open.add(k);render()}
+});
+const refocus=sel=>{const i=document.querySelector(sel);if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}};
+document.addEventListener('input',e=>{
+  const f=e.target.dataset.filter;
+  if(f){S.filter[f]=e.target.value;clearTimeout(S._t);S._t=setTimeout(()=>{render();refocus(`[data-filter="${f}"]`)},250)}
+  if(e.target.id==='q'){S.q=e.target.value;clearTimeout(S._t);S._t=setTimeout(()=>{render();refocus('#q')},250)}
+});
+document.addEventListener('change',e=>{if(e.target.id==='xf'){S.xmlFile=e.target.value;render()}});
+render();
+</script>
+</body>
+</html>
