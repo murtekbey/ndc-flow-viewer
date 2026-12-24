@@ -14,7 +14,7 @@ Everything runs in the browser. There is no server, no build step and no network
 
 1. Open `index.html` in a browser (or serve the folder with any static server).
 2. Drop the XML files, or a zip containing them, on the page.
-   The number at the start of each file name sets the order (`1_AirShoppingRQ.xml`, `2_AirShoppingRS.xml`, …).
+   The number at the start of each file name sets the order (`1_AirShoppingRQ.xml`, `1_AirShoppingRS.xml`, `2_ServiceListRQ.xml`, …).
    Any subset of steps works.
 
 Want to try it without your own files? Download [`demo/demo-flow.zip`](demo/demo-flow.zip) and drop it on the page: a made-up flow
