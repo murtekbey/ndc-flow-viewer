@@ -2,6 +2,8 @@
 
 **Live demo:** https://murtekbey.github.io/ndc-flow-viewer/
 
+![NDC Flow Viewer with the demo flow loaded](docs/screenshot.jpg)
+
 A single-file, offline viewer for IATA NDC 19.2 message flows. Drop a set of request/response XMLs
 (or a zip of them) and see, step by step, what was sent, what came back, and how offers and offer items
 travel from AirShopping through OfferPrice to OrderCreate.
@@ -14,6 +16,9 @@ Everything runs in the browser. There is no server, no build step and no network
 2. Drop the XML files, or a zip containing them, on the page.
    The number at the start of each file name sets the order (`1_AirShoppingRQ.xml`, `2_AirShoppingRS.xml`, …).
    Any subset of steps works.
+
+Want to try it without your own files? Download [`demo/demo-flow.zip`](demo/demo-flow.zip) and drop it on the page: a made-up flow
+(fictional airline ZZ, fictional agency and passenger) from AirShopping to a ticketed OrderCreate.
 
 ## Features
 

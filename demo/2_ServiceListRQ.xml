@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IATA_ServiceListRQ xmlns="http://www.iata.org/IATA/2015/00/2019.2/IATA_ServiceListRQ"><Party><Sender><EnabledSystem><SystemID>DEMOTRAVEL</SystemID></EnabledSystem></Sender></Party><Request><CoreRequest><Offer><OfferID>OF-DEMO-CLASSIC</OfferID><OfferItem><OfferItemID>OFI-DEMO-CLASSIC-1</OfferItemID><OwnerCode>ZZ</OwnerCode></OfferItem><OwnerCode>ZZ</OwnerCode></Offer></CoreRequest><ShoppingResponse><ShoppingResponseRefID>a1f0c3d2-0000-4000-8000-000000000001</ShoppingResponseRefID></ShoppingResponse></Request></IATA_ServiceListRQ>

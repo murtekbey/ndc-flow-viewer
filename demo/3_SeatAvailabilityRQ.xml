@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IATA_SeatAvailabilityRQ xmlns="http://www.iata.org/IATA/2015/00/2019.2/IATA_SeatAvailabilityRQ"><Party><Sender><EnabledSystem><SystemID>DEMOTRAVEL</SystemID></EnabledSystem></Sender></Party><Request><CoreRequest><Offer><OfferID>OF-DEMO-CLASSIC</OfferID><OfferItem><OfferItemID>OFI-DEMO-CLASSIC-1</OfferItemID><OwnerCode>ZZ</OwnerCode></OfferItem><OwnerCode>ZZ</OwnerCode></Offer></CoreRequest></Request></IATA_SeatAvailabilityRQ>

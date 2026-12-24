@@ -415,7 +415,7 @@ function svcLines(svcs){
   const dups=dupOf(svcs);
   const rows=svcs.map((s,i)=>{
     const d0=dups[i];
-    const dup=d0?`<span class="pill warn" title="Same ServiceDefinition, pax and segment as ${esc(d0)} in this offer item">duplicate of ${esc(d0)} in our response</span>`:'';
+    const dup=d0?`<span class="pill warn" title="Same ServiceDefinition, pax and segment as ${esc(d0)} in this offer item">duplicate of ${esc(d0)} in the response</span>`:'';
     const kind=s.kind==='flight'?'Flight':s.kind==='allowance'?'Allowance':'Service';
     const name=s.kind==='flight'?'<b>Flight</b>':esc(s.name);
     const extra=s.bag?`<span class="muted">${esc(s.bag)}</span>`:'';
@@ -652,7 +652,7 @@ function vSteps(){
       ${bad?'<span class="pill bad">Error returned</span>':s.rs?'<span class="pill ok">Response OK</span>':'<span class="pill mute">No response file</span>'}
       ${!s.rq?'<span class="pill mute">No request file</span>':''}</div>
       ${s.rq?`<div class="sec"><div class="sec-h"><span class="tag rq">RQ</span> Sent by the partner</div>${vRQ(s.rq)}</div>`:''}
-      ${s.rs?`<div class="sec"><div class="sec-h"><span class="tag rs">RS</span> Returned by us</div>${vRS(s.rs)}</div>`:''}</div>`}).join('');
+      ${s.rs?`<div class="sec"><div class="sec-h"><span class="tag rs">RS</span> Returned by the airline</div>${vRS(s.rs)}</div>`:''}</div>`}).join('');
 }
 // Offer → Order trace: one row per service, keyed by flight + ServiceCode (IDs are renumbered in every response)
 function vTrace(){
@@ -794,7 +794,7 @@ function reportHtml(){
   S.rptShown=new Map();
   const body=S.steps.filter(st=>!st.bad).map(st=>`<section class="r-step"><h2>${st.no}. ${esc(st.type)} ${stepStatus(st)}</h2>
     ${st.rq?`<div class="r-part"><div class="sec-h"><span class="tag rq">RQ</span> Sent by the partner</div>${vRQ(st.rq)}</div>`:''}
-    ${st.rs?`<div class="r-part"><div class="sec-h"><span class="tag rs">RS</span> Returned by us</div>${rptRS(st.rs)}</div>`:''}</section>`).join('');
+    ${st.rs?`<div class="r-part"><div class="sec-h"><span class="tag rs">RS</span> Returned by the airline</div>${rptRS(st.rs)}</div>`:''}</section>`).join('');
   const html=`<div class="r-title"><h1>NDC flow report</h1>${sender?`<span>${esc(sender)}</span>`:''}${flights?`<span class="muted">${esc(flights)}</span>`:''}</div>
     <div class="r-meta">${S.steps.map(s=>esc(s.type)).join(' → ')} · ${S.msgs.length} files · exported ${when} · ${S.mask?'personal data hidden':'<b style="color:var(--fail)">personal data shown</b>'}</div>
     <section class="keep"><h2>Steps</h2>${steps}</section>
